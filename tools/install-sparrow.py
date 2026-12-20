@@ -363,9 +363,9 @@ class Mtk:
                    "1. Unplug the clock's power adapter.",
                    "2. Plug the USB cable from this computer into the clock.",
                    "3. Hold Vol+ and plug the power adapter back in. Keep holding.",
-                   "If nothing happens within 20 seconds, or the clock goes to fastboot",
-                   "(Android Bootloader Interface on Windows), unplug the power, wait 10 seconds and",
-                   "do step 3 again. A miss writes nothing.")
+                   "If nothing happens within 20 seconds, or the clock goes to fastboot (it shows as",
+                   "Android Bootloader Interface in Device Manager on Windows), unplug the power, wait",
+                   "10 seconds and do step 3 again. A miss writes nothing.")
             note('waiting for the clock ...')
             got = self.run(folder, cmds, conf, ops, 0)
         self.batches += 1
