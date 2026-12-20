@@ -211,7 +211,7 @@ def action(*lines):
 # still in download mode from the connection before is taken up without the "detected" line).
 CONNECTED = re.compile(r'Device detected|EMMC CID:|DaHandler - Writing|Dumped offset|Wrote ')
 PROGRESS = re.compile(r'(\d+(?:\.\d+)?)% (Read|Write)')
-DONE_OP = re.compile(r'(?:Wrote|Dumped offset .* as) (\S+?)(?: to offset|\.?$)', re.M)
+DONE_OP = re.compile(r'(?:Wrote|Dumped offset .* as) (\S+?)(?: to offset|\.?\r?$)', re.M)
 
 
 def friendly(name):

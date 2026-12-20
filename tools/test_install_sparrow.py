@@ -151,7 +151,7 @@ for c in (sys.argv[2] if sys.argv[1] == 'multi' else '').split(';'):
     handler.handle_da_cmds(mtk, args[0], a)
 ''' % CID
 FAKE_HANDLER = r'''
-import os
+import os, sys
 class DaHandler:
     def handle_da_cmds(self, mtk, cmd, args):
         with open(os.environ['FAKE_LOG'], 'a') as log:
@@ -165,7 +165,7 @@ class DaHandler:
                 data = b'X' + data[1:]
             with open(args.filename, 'wb') as f:
                 f.write(data)
-            print('Dumped offset 0x%x with length 0x%x as %s.' % (off, n, args.filename))
+            sys.stdout.write('Dumped offset 0x%x with length 0x%x as %s.\r\n' % (off, n, args.filename))
         elif cmd == 'wo':
             if self.da_wo(start=off, length=n, filename=args.filename, parttype=None):
                 print('Wrote %s' % args.filename)
@@ -429,6 +429,8 @@ class Install(unittest.TestCase):
         self.assertIn('ACTION NEEDED', out)
         self.assertIn('found the clock', out)
         self.assertIn('100%', out)
+        # mtkclient ends its lines with \r\n on Windows: reads still count, so the line moves on
+        self.assertIn('writing vbmeta_a', out)
         self.assertNotIn('EMMC CID', out)
         with open(os.path.join(self.tmp, 'work', 'mtkclient.log')) as f:
             self.assertIn('EMMC CID', f.read())
