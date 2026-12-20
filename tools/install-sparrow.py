@@ -354,18 +354,19 @@ class Mtk:
                     input('')
                 else:
                     time.sleep(self.replug_wait)
-                action("3. Now hold Vol+ and plug the power adapter back in.",
-                       "   If nothing happens within 20 seconds, or it goes to fastboot, unplug the",
-                       "   power, wait 10 seconds and do step 3 again.")
+                action("3. Now hold Vol+ and plug the power adapter back in. Keep holding.",
+                       "If this does not say \"connected\" within 20 seconds, you missed it. Nothing",
+                       "was written: unplug the power, wait 10 seconds and do step 3 again. (On Windows a",
+                       "missed clock shows in Device Manager as \"Android Bootloader Interface\".)")
                 got = self.run(folder, cmds, conf, ops, 0)
         else:
             action("Connect the clock:",
                    "1. Unplug the clock's power adapter.",
                    "2. Plug the USB cable from this computer into the clock.",
                    "3. Hold Vol+ and plug the power adapter back in. Keep holding.",
-                   "If nothing happens within 20 seconds, or the clock goes to fastboot (it shows as",
-                   "Android Bootloader Interface in Device Manager on Windows), unplug the power, wait",
-                   "10 seconds and do step 3 again. A miss writes nothing.")
+                   "If this does not say \"found the clock\" within 20 seconds, you missed it. Nothing",
+                   "was written: unplug the power, wait 10 seconds and do step 3 again. (On Windows a",
+                   "missed clock shows in Device Manager as \"Android Bootloader Interface\".)")
             note('waiting for the clock ...')
             got = self.run(folder, cmds, conf, ops, 0)
         self.batches += 1
