@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/HuskerMinion/techo5/echod/internal/hardware/privacy"
 	"github.com/HuskerMinion/techo5/echod/internal/layout"
 )
 
@@ -24,7 +25,7 @@ import (
 type ivySim struct {
 	t              *testing.T
 	cam, sen, mipi *mmio
-	at             atomic.Pointer[[]byte] // the buffer
+	buf            atomic.Pointer[[]byte] // what the DMA writes to
 	maps           [][]byte
 	mva            uint32
 	late           bool // a new base address counts from the next frame, not at once
@@ -35,6 +36,9 @@ type ivySim struct {
 	off   string
 	hang  chan struct{} // while set, features block on it
 	fail  string        // the call that answers with an error
+
+	at             func(call string) // told of each call, before it is answered
+	covered, muted atomic.Bool
 
 	name    string
 	silent  atomic.Bool // no frames
@@ -89,7 +93,7 @@ func newIvySim(t *testing.T) *ivySim {
 			return err
 		}
 		s.maps = append(s.maps, m)
-		s.at.Store(&m)
+		s.buf.Store(&m)
 		d.buf, d.mva = m[:size:size], s.mva
 		return nil
 	}
@@ -115,7 +119,14 @@ func newIvySim(t *testing.T) *ivySim {
 
 func (s *ivySim) call(c string) { s.mu.Lock(); s.calls = append(s.calls, c); s.mu.Unlock() }
 
-func (s *ivySim) held() string { s.mu.Lock(); defer s.mu.Unlock(); return s.off }
+func (s *ivySim) held() string {
+	if s.covered.Load() || s.muted.Load() {
+		return "covered or muted"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.off
+}
 
 func (s *ivySim) hold(why string) { s.mu.Lock(); s.off = why; s.mu.Unlock() }
 
@@ -159,6 +170,9 @@ func (s *ivySim) ioctl(fd int, req uintptr, arg unsafe.Pointer) error {
 		s.t.Error("the sensor was closed with the DMA on")
 	}
 	s.call(name)
+	if s.at != nil {
+		s.at(name)
+	}
 	s.mu.Lock()
 	hang, fail := s.hang, s.fail == name
 	s.mu.Unlock()
@@ -196,6 +210,12 @@ func (s *ivySim) run(raw []byte, end int, stop, stopped chan struct{}) {
 		case <-time.After(simFrame):
 		}
 		if !s.running() || s.silent.Load() {
+			if was && !s.silent.Load() { // the frame under way is counted to its end, and the one after
+				for range 2 {
+					s.cam.wr(regTgInterSt, (s.cam.rd(regTgInterSt)>>16+1)&0xFF<<16)
+					time.Sleep(simFrame / 2)
+				}
+			}
 			was = false
 			continue
 		}
@@ -208,7 +228,7 @@ func (s *ivySim) run(raw []byte, end int, stop, stopped chan struct{}) {
 		if s.torn.Load() {
 			n /= 2
 		}
-		buf := *s.at.Load()
+		buf := *s.buf.Load()
 		copy(buf[at:], raw[:n])
 		if s.stray.Load() {
 			buf[end+100] = 0
@@ -427,6 +447,7 @@ func TestIvyThroughTheCamera(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer c.idleStop()
 	defer release()
 	wait := func(what string, ok func() bool) {
 		t.Helper()
@@ -453,6 +474,194 @@ func TestIvyThroughTheCamera(t *testing.T) {
 	}
 	if s.did("power") != 2 || s.did("off") != 2 {
 		t.Errorf("power %d off %d", s.did("power"), s.did("off"))
+	}
+}
+
+// simMute is the microphone switch of the simulation.
+type simMute struct {
+	unmuted
+	s *ivySim
+}
+
+func (m simMute) Get() (bool, error) { return m.s.muted.Load(), nil }
+
+// viewer is somebody watching s through a Camera, with the switch and the shutter apart.
+func (s *ivySim) viewer(t *testing.T) (c *Camera, release func()) {
+	t.Helper()
+	c = offDevice(t, nil)
+	muteSwitch = func() (privacy.Mute, error) { return simMute{s: s}, nil }
+	coverClosed = s.covered.Load
+	release, err := c.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Off before the simulation goes: a viewer lets go once, however often it is asked to.
+	t.Cleanup(func() {
+		release()
+		c.idleStop()
+		c.mu.Lock()
+		gone := c.stopped
+		c.mu.Unlock()
+		<-gone
+	})
+	return c, release
+}
+
+// live waits for a picture made from now on.
+func (s *ivySim) live(t *testing.T, c *Camera, what string) {
+	t.Helper()
+	from := time.Now()
+	for f := c.Last(); f == nil || f.Blank() || f.At.Before(from); f = c.Last() {
+		if err := ivyEnd.get(); err != nil && !errors.Is(err, errHeld) {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if time.Since(from) > 8*time.Second {
+			t.Fatalf("%s: no picture again", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(8 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("never: " + what)
+		}
+	}
+}
+
+// The shutter and the switch, moved again and again with somebody watching: the DMA the watch turns off is
+// not a fault, and the picture comes back each time, however short the move.
+func TestIvyComesBackFromEveryMove(t *testing.T) {
+	for _, what := range []string{"shutter", "switch", "both", "one inside the other"} {
+		t.Run(what, func(t *testing.T) { comesBack(t, what) })
+	}
+}
+
+func comesBack(t *testing.T, what string) {
+	s := newIvySim(t)
+	c, release := s.viewer(t)
+	for i := range 8 {
+		s.live(t, c, fmt.Sprint(what, " ", i))
+		s.covered.Store(what != "switch")
+		s.muted.Store(what == "switch" || what == "both")
+		if i%4 != 3 { // every fourth is let go of at once, seen or not
+			eventually(t, "the DMA off", func() bool { return !s.running() })
+		}
+		time.Sleep(time.Duration(i%3) * 60 * time.Millisecond)
+		if what == "one inside the other" {
+			s.muted.Store(true)
+			s.covered.Store(false)
+			time.Sleep(20 * time.Millisecond)
+			if n := s.did("power"); i%4 != 3 && s.running() {
+				t.Errorf("ran muted, power on %d times", n)
+			}
+		}
+		s.covered.Store(false)
+		s.muted.Store(false)
+	}
+	s.live(t, c, what)
+	release()
+}
+
+// A move while the camera starts, at each of its steps, or while the exposure is being set.
+func TestIvyMovesDuringTheStart(t *testing.T) {
+	for _, step := range []string{"driver", "clock on", "power", "reset", "mode", "feature"} {
+		t.Run(step, func(t *testing.T) {
+			s := newIvySim(t)
+			var once sync.Once
+			s.at = func(call string) {
+				if call == step {
+					once.Do(func() { s.covered.Store(true) })
+				}
+			}
+			c, release := s.viewer(t)
+			defer release()
+			eventually(t, "off", func() bool { return s.covered.Load() && !s.running() && s.did("clock off") == 1 && !c.Running() })
+			if before := s.did("power"); before != s.did("off") || (step == "driver" || step == "clock on") && before != 0 {
+				t.Errorf("power %d, off %d", before, s.did("off"))
+			}
+			time.Sleep(50 * time.Millisecond)
+			s.covered.Store(false)
+			s.live(t, c, step)
+		})
+	}
+}
+
+// The last viewer leaving is no fault either, with the shutter moving as they go or not.
+func TestIvyLastViewerLeaves(t *testing.T) {
+	for _, moving := range []bool{false, true} {
+		t.Run(fmt.Sprint("moving=", moving), func(t *testing.T) {
+			s := newIvySim(t)
+			c, release := s.viewer(t)
+			s.live(t, c, "first")
+			release()
+			s.covered.Store(moving)
+			c.idleStop() // what the timer does after linger
+			s.covered.Store(false)
+			if c.Running() || s.running() || s.did("power") != s.did("off") {
+				t.Fatal("left on")
+			}
+			if err := ivyEnd.get(); err != nil && !errors.Is(err, errHeld) {
+				t.Fatal(err)
+			}
+			if _, err := c.Snapshot(context.Background()); err != nil {
+				t.Errorf("the next one: %v", err)
+			}
+		})
+	}
+}
+
+// A real fault during a deliberate stop, or found right after it, still keeps the camera off.
+func TestIvyFaultDuringADeliberateStop(t *testing.T) {
+	for name, fault := range map[string]func(*ivySim){
+		"translator":      func(s *ivySim) { s.say("mtk-iommu 10203000.m4u: fault type=0x5 iova=0x0 larb=1 port=0") },
+		"written outside": func(s *ivySim) { (*s.buf.Load())[ivyGuard-9] = 0 },
+	} {
+		for _, stop := range []string{"shutter", "switch", "leaving"} {
+			t.Run(name+"/"+stop, func(t *testing.T) {
+				s := newIvySim(t)
+				c, release := s.viewer(t)
+				defer release()
+				s.live(t, c, "first")
+				switch stop {
+				case "shutter":
+					s.covered.Store(true)
+				case "switch":
+					s.muted.Store(true)
+				case "leaving":
+					release()
+				}
+				if stop != "leaving" {
+					eventually(t, "the DMA off", func() bool { return !s.running() })
+				}
+				fault(s)
+				if stop == "leaving" {
+					c.idleStop()
+				}
+				eventually(t, "closed", func() bool { return !c.Running() && s.did("clock off") == 1 })
+				s.covered.Store(false)
+				s.muted.Store(false)
+				// The black frame of the stop can still be on its way, and refuses the first of these for
+				// its own reason. None may bring a picture, and the fault must be what is left.
+				eventually(t, "refused for the fault", func() bool {
+					f, err := c.Snapshot(context.Background())
+					if f != nil || err == nil {
+						t.Fatal("a picture after a fault")
+					}
+					return strings.Contains(err.Error(), "until the next restart")
+				})
+				for range 3 {
+					if f, err := c.Snapshot(context.Background()); f != nil || err == nil || !strings.Contains(err.Error(), "until the next restart") {
+						t.Errorf("a later one: %v", err)
+					}
+				}
+				if s.did("power") != 1 {
+					t.Error("powered again")
+				}
+			})
+		}
 	}
 }
 
