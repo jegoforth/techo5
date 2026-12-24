@@ -11,7 +11,7 @@ root filesystem for it, so it is not updated by itself.
 
 | Works | Does not |
 | --- | --- |
-| screen, touch, Wi-Fi, speaker, both microphones and wake words, volume keys, microphone switch, camera shutter (as a sensor), Home Assistant | camera (refused by name), Bluetooth |
+| screen, touch, Wi-Fi, speaker, both microphones and wake words, volume keys, microphone switch, camera with its shutter (not yet tried as a stream), Home Assistant | Bluetooth |
 
 ## How it boots
 
