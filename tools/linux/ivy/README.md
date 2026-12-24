@@ -11,7 +11,7 @@ root filesystem for it, so it is not updated by itself.
 
 | Works | Does not |
 | --- | --- |
-| screen, touch, Wi-Fi, speaker, both microphones and wake words, volume keys, microphone switch, Home Assistant | camera (refused by name), Bluetooth |
+| screen, touch, Wi-Fi, speaker, both microphones and wake words, volume keys, microphone switch, camera shutter (as a sensor), Home Assistant | camera (refused by name), Bluetooth |
 
 ## How it boots
 
@@ -24,7 +24,8 @@ A/B record and rescue, and all of that holds here with `board=ivy`. What differs
   start: the microphones' converter before it opens the capture (`mic/ivy_adc.go`), and the amplifier
   once the stream runs, since it needs the clock (`speaker/ivy_amp.go`). The amplifier forgets its
   setup when the power goes, and is silent without it.
-- **The pins.** The microphone switch is read from the pin table (`layout.IvyMicPin`) and never driven.
+- **The pins.** The microphone switch and the camera's shutter are read from the pin table
+  (`layout.IvyMicPin`, `layout.IvyShutterPin`) and never driven.
 
 ## The unit's own files
 
