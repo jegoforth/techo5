@@ -95,3 +95,25 @@ func TestAnAlertChimesAndTellsHomeAssistantNothing(t *testing.T) {
 		t.Errorf("chimed %d times; a silent and a hushed alert chime not", r.chimes.Load())
 	}
 }
+
+// A pairing's code goes up as a quiet note, and taking it down leaves any other card alone.
+func TestAPairingCodeIsTakenDownAlone(t *testing.T) {
+	r := newRig(t, true)
+	r.f.PairingCode("Pairing code", "012345", time.Minute)
+	if n, up := r.f.Card(); !up || !n.IsPairingCode() || n.Message != "012345" {
+		t.Fatalf("card %+v, up %v", n, up)
+	}
+	r.f.PairingCode("", "", 0)
+	if n, up := r.f.Card(); up {
+		t.Errorf("still up: %+v", n)
+	}
+	r.f.PairingCode("Pairing code", "012345", time.Minute)
+	r.f.Note("Radio", home.NoStartHint)
+	r.f.PairingCode("", "", 0)
+	if n, up := r.f.Card(); !up || n.Title != "Radio" {
+		t.Errorf("taking the code down took %+v", n)
+	}
+	if len(r.fired()) != 0 || r.chimes.Load() != 0 {
+		t.Error("a pairing code told Home Assistant or chimed")
+	}
+}

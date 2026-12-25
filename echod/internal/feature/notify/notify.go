@@ -102,6 +102,12 @@ type Notification struct {
 	volumeRise     time.Duration // how long a critical one's ring takes to climb to its volume; 0 for none
 }
 
+// PairingTag is the tag on the note that shows a Bluetooth pairing's code (PairingCode).
+const PairingTag = "bluetooth-pairing"
+
+// IsPairingCode is whether n is the note that shows a Bluetooth pairing's code.
+func (n Notification) IsPairingCode() bool { return n.Own && n.Tag == PairingTag }
+
 // IsLetIn is whether n is the setup page's own notice that Home Assistant let a browser in (LetIn).
 func (n Notification) IsLetIn() bool { return n.Own && n.Tag == LetInTag }
 
@@ -403,13 +409,21 @@ func (f *Feature) NotifyPictureSized(message, title, picture, chime, speak, soun
 func (f *Feature) Note(title, message string) { f.NoteFor(title, message, noteFor) }
 
 // NoteFor is Note for a note that says something in passing and should not stay as long: up for d.
-func (f *Feature) NoteFor(title, message string, d time.Duration) {
+func (f *Feature) NoteFor(title, message string, d time.Duration) { f.note(title, message, "", d) }
+
+// PairingCode puts up the code of a Bluetooth pairing as a note, up for d at most: the phone shows the
+// same digits. An empty code takes it down, and leaves any other note alone.
+func (f *Feature) PairingCode(title, code string, d time.Duration) {
+	f.note(title, code, PairingTag, d)
+}
+
+func (f *Feature) note(title, message, tag string, d time.Duration) {
 	message = clean(message, maxMessage)
 	f.order.Lock()
 	defer f.order.Unlock()
 	up, showing := f.Showing()
 	if message == "" {
-		if showing && up.Own && !up.IsLetIn() {
+		if showing && up.Own && !up.IsLetIn() && (tag == "" || up.Tag == tag) {
 			f.dismiss(up.ID)
 		}
 		return
@@ -419,7 +433,7 @@ func (f *Feature) NoteFor(title, message string, d time.Duration) {
 		return
 	}
 	f.put(Notification{
-		ID: f.nextID(), Kind: Text, Title: clean(title, maxTitle), Message: message, Until: f.now().Add(d), Own: true,
+		ID: f.nextID(), Kind: Text, Title: clean(title, maxTitle), Message: message, Tag: tag, Until: f.now().Add(d), Own: true,
 	}, how{silent: true, hushed: f.hushed()})
 }
 

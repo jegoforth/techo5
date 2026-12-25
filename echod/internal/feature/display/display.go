@@ -789,6 +789,7 @@ func build() *Display {
 		d.wake()
 	})
 	btaudio.Get().Changed.Listen(func(btaudio.State) { d.wake() })
+	btaudio.Get().Code.Listen(showPairingCode)
 	phone.Get().Changed.Listen(func(phone.State) { d.alarmWakeCheck(); d.wake() })
 	doorbell.Get().Changed.Listen(func(struct{}) { d.wake() })
 	camstream.Get().Changed.Listen(func(struct{}) {
@@ -3443,7 +3444,7 @@ func (d *Display) frame() (next time.Duration) {
 	d.mu.Unlock()
 	busy := updateVisible || view.Phase != "idle" || call.Phase != phone.Idle || ring.any() || reminding || sheetUp || pinIsOpen() ||
 		d.wakeLight(now) > 0 || d.popupUp() != nil || asksAtDevice() || wifiUp || camUp || video.Get().State().Active() ||
-		d.panelActive() || keepawake.Held() || d.alarmUrgent()
+		d.panelActive() || keepawake.Held() || d.alarmUrgent() || pairingCodeUp()
 	if d.coverTick(on) { // the night may have lit the panel under a closed cover
 		d.mu.Lock()
 		on = d.on

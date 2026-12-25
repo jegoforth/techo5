@@ -575,6 +575,7 @@ func build() *Display {
 		d.wake()
 	})
 	btaudio.Get().Changed.Listen(func(btaudio.State) { d.wake() })
+	btaudio.Get().Code.Listen(showPairingCode)
 	houseword.Get().Changed.Listen(func(struct{}) { d.wake() })
 	d.listenDashboard()
 	assistant.SetScreen(d.showPageSpot)

@@ -67,3 +67,19 @@ func stillOnly(v home.CameraView) bool { return v.Caption != nil && !home.Pictur
 func keptOverHeld(n notify.Notification) bool {
 	return n.Critical || n.IsLetIn()
 }
+
+// pairingCodeFor is how long a pairing's code stays up when nothing says how the pairing went: longer than
+// a phone waits for its answer.
+const pairingCodeFor = time.Minute
+
+// showPairingCode puts the code of a Bluetooth pairing on the screen, or takes it down for "".
+func showPairingCode(code string) {
+	notify.Get().PairingCode(tr("cast_pairing_code"), code, pairingCodeFor)
+}
+
+// pairingCodeUp is whether a Bluetooth pairing's code is on the screen: somebody is standing there
+// comparing it with their phone, so the screen counts as in use and does not stay dimmed.
+func pairingCodeUp() bool {
+	n, up := notify.Get().Showing()
+	return up && n.IsPairingCode()
+}

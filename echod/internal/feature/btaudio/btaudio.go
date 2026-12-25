@@ -146,6 +146,10 @@ type Feature struct {
 	// Changed fires when State does; listeners must not block.
 	Changed hook.Hook[State]
 
+	// Code fires with the code of a pairing for the screen to show, and with "" once that pairing is over
+	// (paircode.go); listeners must not block.
+	Code hook.Hook[string]
+
 	// statuses is the phones' player changes waiting to be followed, oldest first, and following
 	// whether a goroutine is following them (followPlayer); under statusMu, not mu, which following
 	// one takes.
@@ -205,6 +209,10 @@ type Feature struct {
 	// joined is that the remote has connected and pairing mode is about to end: no speaker is picked in
 	// between.
 	joined bool
+	// code is the pairing whose code is on the screen, nil for none (paircode.go).
+	code *pairCode
+	// codeShow keeps the codes sent on Code in the order they went up and came down.
+	codeShow sync.Mutex
 	// received is whether each receivable stream was running at the last look, by PCM path: one
 	// that starts takes a free speaker (choose).
 	received map[string]bool
@@ -607,6 +615,7 @@ func (f *Feature) refresh() {
 	for _, d := range devices {
 		byPath[string(d.Path)] = d
 	}
+	f.followCode(byPath)
 
 	// The stream: the first playable A2DP PCM whose device is connected.
 	var want *bluealsa.PCM
@@ -1328,7 +1337,15 @@ func (f *Feature) pairedIncoming(path string) {
 // pairingCode puts the code a pairing was confirmed with on the screen: the phone being paired shows
 // the same six digits, so whoever is pairing can see it is their phone that joined, and not one
 // nearby that asked first while pairing mode was on.
-func (f *Feature) pairingCode(_, code string) {
+func (f *Feature) pairingCode(path, code string) {
+	f.mu.Lock()
+	a := f.adapter
+	f.mu.Unlock()
+	again := false
+	if a != nil {
+		again = slices.ContainsFunc(a.Devices(), func(d bluez.Device) bool { return string(d.Path) == path && d.Paired })
+	}
+	f.codeUp(path, code, again)
 	f.note("Pairing code " + code + ": the same as on your phone?")
 	f.wake()
 }
@@ -1575,6 +1592,9 @@ func (f *Feature) setPairing(on bool, gen int, keepWindow bool) {
 		f.state.Status = "" // a question about a pairing that is over, which nothing else would replace
 	}
 	f.mu.Unlock()
+	if !on && !keepWindow {
+		f.codeDown()
+	}
 	if f.pairing != nil {
 		f.pairing.Set(on && a != nil)
 	}
@@ -1648,6 +1668,9 @@ func (f *Feature) setPhonePairing(on bool, gen int) {
 	}
 	pairing = f.state.Pairing
 	f.mu.Unlock()
+	if !on && !pairing {
+		f.codeDown()
+	}
 	if f.phonePair != nil {
 		f.showPhone()
 	}
